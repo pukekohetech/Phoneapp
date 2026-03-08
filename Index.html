@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Device Info Demo</title>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      max-width: 800px;
+      margin: 40px auto;
+      padding: 0 16px;
+      line-height: 1.5;
+    }
+    h1 {
+      margin-bottom: 8px;
+    }
+    .card {
+      border: 1px solid #ccc;
+      border-radius: 10px;
+      padding: 16px;
+      margin-top: 16px;
+    }
+    button {
+      padding: 10px 14px;
+      margin-right: 8px;
+      margin-top: 8px;
+      cursor: pointer;
+    }
+    pre {
+      background: #f6f6f6;
+      padding: 12px;
+      border-radius: 8px;
+      overflow-x: auto;
+    }
+    .muted {
+      color: #666;
+    }
+  </style>
+</head>
+<body>
+  <h1>Device Info Demo</h1>
+  <p class="muted">
+    This page can request location and, where supported, motion/orientation sensor data.
+    On mobile devices, sensor features may require HTTPS and explicit permission.
+  </p>
+
+  <div class="card">
+    <h2>Basic Device Info</h2>
+    <pre id="deviceInfo">Loading...</pre>
+  </div>
+
+  <div class="card">
+    <h2>Location</h2>
+    <button id="getLocationBtn">Get Current Location</button>
+    <button id="watchLocationBtn">Start Watching Location</button>
+    <button id="stopWatchBtn">Stop Watching</button>
+    <pre id="locationOutput">No location requested yet.</pre>
+  </div>
+
+  <div class="card">
+    <h2>Motion / Orientation</h2>
+    <button id="enableSensorsBtn">Enable Sensors</button>
+    <pre id="sensorOutput">Sensors not enabled yet.</pre>
+  </div>
+
+  <script>
+    const deviceInfoEl = document.getElementById("deviceInfo");
+    const locationOutputEl = document.getElementById("locationOutput");
+    const sensorOutputEl = document.getElementById("sensorOutput");
+
+    let watchId = null;
+
+    function showBasicDeviceInfo() {
+      const info = {
+        userAgent: navigator.userAgent,
+        platform: navigator.platform || "Unavailable",
+        language: navigator.language,
+        online: navigator.onLine,
+        screen: {
+          width: window.screen.width,
+          height: window.screen.height,
+          pixelRatio: window.devicePixelRatio
+        },
+        viewport: {
+          width: window.innerWidth,
+          height: window.innerHeight
+        },
+        geolocationSupported: "geolocation" in navigator,
+        deviceOrientationSupported: "DeviceOrientationEvent" in window,
+        deviceMotionSupported: "DeviceMotionEvent" in window,
+        secureContext: window.isSecureContext
+      };
+
+      deviceInfoEl.textContent = JSON.stringify(info, null, 2);
+    }
+
+    function formatCoords(position) {
+      return {
+        latitude: position.coords.latitude,
+        longitude: position.coords.longitude,
+        accuracyMeters: position.coords.accuracy,
+        altitude: position.coords.altitude,
+        altitudeAccuracy: position.coords.altitudeAccuracy,
+        heading: position.coords.heading,
+        speed: position.coords.speed,
+        timestamp: new Date(position.timestamp).toISOString()
+      };
+    }
+
+    function getCurrentLocation() {
+      if (!("geolocation" in navigator)) {
+        locationOutputEl.textContent = "Geolocation is not supported in this browser.";
+        return;
+      }
+
+      locationOutputEl.textContent = "Requesting location...";
+
+      navigator.geolocation.getCurrentPosition(
+        (position) => {
+          locationOutputEl.textContent = JSON.stringify(formatCoords(position), null, 2);
+        },
+        (error) => {
+          locationOutputEl.textContent =
+            `Location error: ${error.message} (code: ${error.code})`;
+        },
+        {
+          enableHighAccuracy: true,
+          timeout: 10000,
+          maximumAge: 0
+        }
+      );
+    }
+
+    function startWatchingLocation() {
+      if (!("geolocation" in navigator)) {
+        locationOutputEl.textContent = "Geolocation is not supported in this browser.";
+        return;
+      }
+
+      if (watchId !== null) {
+        locationOutputEl.textContent = "Already watching location.";
+        return;
+      }
+
+      locationOutputEl.textContent = "Watching location...";
+
+      watchId = navigator.geolocation.watchPosition(
+        (position) => {
+          locationOutputEl.textContent = JSON.stringify(formatCoords(position), null, 2);
+        },
+        (error) => {
+          locationOutputEl.textContent =
+            `Watch error: ${error.message} (code: ${error.code})`;
+        },
+        {
+          enableHighAccuracy: true,
+          timeout: 15000,
+          maximumAge: 1000
+        }
+      );
+    }
+
+    function stopWatchingLocation() {
+      if (watchId !== null) {
+        navigator.geolocation.clearWatch(watchId);
+        watchId = null;
+        locationOutputEl.textContent += "\n\nStopped watching location.";
+      }
+    }
+
+    async function enableSensors() {
+      const sensorData = {
+        orientation: null,
+        motion: null,
+        notes: []
+      };
+
+      // iOS Safari may require explicit permission for these APIs.
+      try {
+        if (
+          typeof DeviceOrientationEvent !== "undefined" &&
+          typeof DeviceOrientationEvent.requestPermission === "function"
+        ) {
+          const response = await DeviceOrientationEvent.requestPermission();
+          sensorData.notes.push(`Orientation permission: ${response}`);
+        }
+      } catch (err) {
+        sensorData.notes.push(`Orientation permission error: ${err.message}`);
+      }
+
+      try {
+        if (
+          typeof DeviceMotionEvent !== "undefined" &&
+          typeof DeviceMotionEvent.requestPermission === "function"
+        ) {
+          const response = await DeviceMotionEvent.requestPermission();
+          sensorData.notes.push(`Motion permission: ${response}`);
+        }
+      } catch (err) {
+        sensorData.notes.push(`Motion permission error: ${err.message}`);
+      }
+
+      window.addEventListener("deviceorientation", (event) => {
+        sensorData.orientation = {
+          alpha: event.alpha,
+          beta: event.beta,
+          gamma: event.gamma,
+          absolute: event.absolute
+        };
+        sensorOutputEl.textContent = JSON.stringify(sensorData, null, 2);
+      });
+
+      window.addEventListener("devicemotion", (event) => {
+        sensorData.motion = {
+          acceleration: event.acceleration
+            ? {
+                x: event.acceleration.x,
+                y: event.acceleration.y,
+                z: event.acceleration.z
+              }
+            : null,
+          accelerationIncludingGravity: event.accelerationIncludingGravity
+            ? {
+                x: event.accelerationIncludingGravity.x,
+                y: event.accelerationIncludingGravity.y,
+                z: event.accelerationIncludingGravity.z
+              }
+            : null,
+          rotationRate: event.rotationRate
+            ? {
+                alpha: event.rotationRate.alpha,
+                beta: event.rotationRate.beta,
+                gamma: event.rotationRate.gamma
+              }
+            : null,
+          interval: event.interval
+        };
+        sensorOutputEl.textContent = JSON.stringify(sensorData, null, 2);
+      });
+
+      sensorOutputEl.textContent = JSON.stringify(
+        {
+          ...sensorData,
+          notes: [
+            ...sensorData.notes,
+            "Waiting for sensor events. Move the device if supported."
+          ]
+        },
+        null,
+        2
+      );
+    }
+
+    document.getElementById("getLocationBtn").addEventListener("click", getCurrentLocation);
+    document.getElementById("watchLocationBtn").addEventListener("click", startWatchingLocation);
+    document.getElementById("stopWatchBtn").addEventListener("click", stopWatchingLocation);
+    document.getElementById("enableSensorsBtn").addEventListener("click", enableSensors);
+
+    showBasicDeviceInfo();
+  </script>
+</body>
+</html>
